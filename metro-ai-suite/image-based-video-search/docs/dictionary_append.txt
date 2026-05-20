@@ -1,0 +1,15 @@
+embeddings
+yml
+runnable
+Kubernetes
+kubectl
+http
+localhost
+milvusdb
+scalable
+modularity
+Pinecone
+frontend
+kubeconfig
+onboarding
+Orchestrator

@@ -1,0 +1,235 @@
+# Copyright (c) 2024 Intel Corporation.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Values.config.dlstreamer_pipeline_server.name }}
+  namespace: {{ $.Values.namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app: dlstreamer-pipeline-server
+  ports:
+  - name: "rest-api"
+    port: {{ $.Values.config.dlstreamer_pipeline_server.int.rest_api_port }}
+    targetPort: {{ $.Values.config.dlstreamer_pipeline_server.int.rest_api_port }}
+  - name: "rtsp-output-streaming"
+    port: {{ $.Values.config.dlstreamer_pipeline_server.int.rtsp_output_port }}
+    targetPort: {{ $.Values.config.dlstreamer_pipeline_server.int.rtsp_output_port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app: dlstreamer-pipeline-server
+  name: deployment-{{ $.Values.config.dlstreamer_pipeline_server.name }}
+  namespace: {{ $.Values.namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dlstreamer-pipeline-server
+  template:
+    metadata:
+      labels:
+        app: dlstreamer-pipeline-server
+    spec:
+      securityContext:
+        supplementalGroups: [109,110,992]
+      {{- if and $.Values.DOCKER_USERNAME $.Values.DOCKER_PASSWORD }}
+      imagePullSecrets:
+      - name: registryauth
+      {{- end }}
+      # hostNetwork: true
+      initContainers:
+      - name: video-downloader
+        image: curlimages/curl:latest
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+              - ALL
+        command:
+        - /bin/sh
+        - -c
+        - |
+          mkdir -p /tmp/videos
+          curl -L https://github.com/open-edge-platform/edge-ai-resources/raw/0d39322d6c6c578413cdf2a3d48c4e0978531e10/videos/smart_parking_720p_30fps.mp4 -o /tmp/videos/new_video_1.mp4
+          curl -L https://github.com/open-edge-platform/edge-ai-resources/raw/0d39322d6c6c578413cdf2a3d48c4e0978531e10/videos/smart_parking_720p_30fps.mp4 -o /tmp/videos/new_video_2.mp4
+          curl -L https://github.com/open-edge-platform/edge-ai-resources/raw/0d39322d6c6c578413cdf2a3d48c4e0978531e10/videos/smart_parking_720p_30fps.mp4 -o /tmp/videos/new_video_3.mp4
+          curl -L https://github.com/open-edge-platform/edge-ai-resources/raw/0d39322d6c6c578413cdf2a3d48c4e0978531e10/videos/smart_parking_720p_30fps.mp4 -o /tmp/videos/new_video_4.mp4
+        env:
+        - name: http_proxy
+          value: {{ $.Values.env.http_proxy }}
+        - name: https_proxy
+          value: {{ $.Values.env.https_proxy }}
+        - name: no_proxy
+          value: "{{ $.Values.env.no_proxy }},{{ $.Values.env.HOST_IP }}"
+        volumeMounts:
+        - name: videos-volume
+          mountPath: /tmp/videos
+      - name: model-downloader
+        image: intel/dlstreamer:2026.0.0-ubuntu24
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 1000
+        command:
+        - /bin/sh
+        - -c
+        - |
+          cd /tmp/repo/
+          git clone --depth 1 --filter=blob:none --sparse \
+            {{- if eq $.Values.gitSource.type "tag" }}
+            --branch {{ $.Values.gitSource.ref }} \
+            {{- else }}
+            --branch {{ $.Values.gitSource.ref }} \
+            {{- end }}
+            https://github.com/open-edge-platform/edge-ai-suites.git
+
+          cd edge-ai-suites
+          git sparse-checkout set \
+            metro-ai-suite/metro-vision-ai-app-recipe/smart-parking/src/dlstreamer-pipeline-server/models
+          cp -r metro-ai-suite/metro-vision-ai-app-recipe/smart-parking/src/dlstreamer-pipeline-server/models/* /tmp/models/
+          cd /home/dlstreamer/dlstreamer/samples
+          rm -rf /tmp/repo/edge-ai-suites
+          export MODELS_PATH=/tmp/models/
+          ./download_public_models.sh yolo11s coco128
+        env:
+        - name: http_proxy
+          value: {{ $.Values.env.http_proxy }}
+        - name: https_proxy
+          value: {{ $.Values.env.https_proxy }}
+        - name: no_proxy
+          value: "{{ $.Values.env.no_proxy }},{{ $.Values.env.HOST_IP }}"
+        volumeMounts:
+        - name: models-volume
+          mountPath: /tmp/models
+        - name: repo-volume
+          mountPath: /tmp/repo
+      containers:
+      - name: {{ $.Values.config.dlstreamer_pipeline_server.name }}
+        image: {{ $.Values.dlstreamer_pipeline_server.image }}:{{ $.Values.dlstreamer_pipeline_server.imageTag }}
+        imagePullPolicy: {{ $.Values.imagePullPolicy }}
+        {{- if $.Values.privileged_access_required }}
+        securityContext:
+          privileged: true  # Required for direct access to /dev
+        {{- else }}
+        securityContext:
+          runAsNonRoot: true
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          runAsUser: 1999
+          capabilities:
+            drop:
+              - ALL
+        {{- end }}
+        {{- if $.Values.gpu.enabled }}
+        resources:
+          limits:
+            {{ $.Values.gpu.type }}: {{ $.Values.gpu.count }}
+        {{- end }}
+        volumeMounts:
+        - mountPath: /var/cache/pipeline_root
+          name: vol-pipeline-root-tmpfs0
+        - name: dev-gpu
+          mountPath: /dev/dri
+          readOnly: true # Reduce risk while preserving access to GPU/NPU devices
+        - name: dev-npu
+          mountPath: /dev/accel
+          readOnly: true # Reduce risk while preserving access to GPU/NPU devices
+        - name: dev-shm
+          mountPath: /dev/shm
+        - name: var-tmp
+          mountPath: /var/tmp
+        - name: run-udev
+          mountPath: /run/udev
+        - name: {{ $.Values.volumes.pipelines.name }}
+          mountPath: {{ $.Values.volumes.pipelines.location }}
+        - name: dlstreamer-pipeline-server-input
+          mountPath: /home/pipeline-server/config.json
+          subPath: config.json
+        - name: videos-volume
+          mountPath: /home/pipeline-server/videos
+        - name: models-volume
+          mountPath: /home/pipeline-server/models
+        env:
+        - name: AppName
+          value: 'DLStreamerPipelineServer'
+        - name: ENABLE_WEBRTC
+          value: "{{ $.Values.env.ENABLE_WEBRTC }}"
+        - name: ENABLE_RTSP
+          value: "{{ $.Values.env.ENABLE_RTSP }}"
+        - name: WEBRTC_SIGNALING_SERVER
+          value: "http://mediamtx:{{ $.Values.config.mediamtx.int.mediamtx_port }}"
+        - name: RUN_MODE
+          value: "EVA"
+        - name: SERVICE_NAME
+          value: "dlstreamer-pipeline-server"
+        - name: REST_SERVER_PORT
+          value: "8080"
+        - name: http_proxy
+          value: {{ $.Values.env.http_proxy }}
+        - name: https_proxy
+          value: {{ $.Values.env.https_proxy }}
+        - name: no_proxy
+          value: "{{ $.Values.env.no_proxy }},{{ $.Values.env.HOST_IP }},mediamtx,otel-collector"
+        - name: NO_PROXY
+          value: "{{ $.Values.env.no_proxy }},{{ $.Values.env.HOST_IP }},mediamtx,otel-collector"
+        - name: MQTT_HOST
+          value: "broker"
+        - name: MQTT_PORT
+          value: "1883"
+        - name: ENABLE_OPEN_TELEMETRY
+          value: "{{ $.Values.env.ENABLE_OPEN_TELEMETRY }}"
+        - name: OTEL_COLLECTOR_HOST
+          value: otel-collector
+        - name: OTEL_COLLECTOR_PORT
+          value: "{{ $.Values.config.otel_collector.int.otlp_http_port }}"
+        - name: OTEL_EXPORT_INTERVAL_MILLIS
+          value: "{{ $.Values.env.OTEL_EXPORT_INTERVAL_MILLIS }}"
+        - name: ZE_ENABLE_ALT_DRIVERS
+          value: "libze_intel_npu.so"
+      volumes:
+      - name: vol-pipeline-root-tmpfs0
+        emptyDir: {}
+      - name: dev-gpu
+        hostPath:
+          path: /dev/dri
+      - name: dev-npu
+        hostPath:
+          path: /dev/accel
+      - name: dev-shm
+        hostPath:
+          path: /dev/shm
+      - name: var-tmp
+        hostPath:
+          path: /var/tmp
+      - name: run-udev
+        hostPath:
+          path: /run/udev
+      - name: {{ $.Values.volumes.pipelines.name }}
+        hostPath:
+          path: {{ $.Values.volumes.pipelines.hostpath }}
+      - name: dlstreamer-pipeline-server-input
+        configMap:
+          name: dlstreamer-pipeline-server-config-input
+      - name: videos-volume
+        emptyDir:
+          sizeLimit: 100Mi
+      - name: models-volume
+        emptyDir:
+          sizeLimit: 150Mi
+      - name: repo-volume
+        emptyDir: {}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: {{ .Values.namespace }}
+  name: dlstreamer-pipeline-server-config-input
+data:
+  config.json: |-
+{{ .Files.Get "config/dlstreamer-pipeline-server/config.json" | indent 4 }}

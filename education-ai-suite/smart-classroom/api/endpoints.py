@@ -1,0 +1,838 @@
+import asyncio
+from typing import Optional
+from fastapi import Header, UploadFile
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi import APIRouter, FastAPI, File, HTTPException, status
+from dto.transcription_dto import TranscriptionRequest
+from dto.summarizer_dto import SummaryRequest
+from dto.video_analytics_dto import VideoAnalyticsRequest
+from dto.video_metadata_dto import VideoDurationRequest
+from pipeline import Pipeline
+import json, os
+import subprocess, re
+from fastapi.responses import StreamingResponse
+from utils.runtime_config_loader import RuntimeConfig
+from utils.storage_manager import StorageManager
+from utils.platform_info import get_platform_and_model_info
+from dto.project_settings import ProjectSettings
+from monitoring.monitor import start_monitoring, stop_monitoring, get_metrics
+from dto.audiosource import AudioSource
+from components.ffmpeg import audio_preprocessing
+from utils.audio_util import save_audio_file
+from utils.locks import audio_pipeline_lock, video_analytics_lock
+from components.va.va_pipeline_service import VideoAnalyticsPipelineService, PipelineOptions
+from utils.session_manager import generate_session_id
+from dto.search_dto import SearchRequest
+from utils.session_state_manager import SessionState
+import logging
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+@router.get("/create-session")
+def create_session():
+    return JSONResponse(content={"session-id":  generate_session_id()}, status_code=200)
+
+@router.get("/health")
+def health():
+    return JSONResponse(content={"status": "ok"}, status_code=200)
+
+@router.post("/upload-audio")
+def upload_audio(file: UploadFile = File(...)):
+    status_code = status.HTTP_201_CREATED
+    
+    if audio_pipeline_lock.locked():
+        raise HTTPException(status_code=429, detail="Session Active, Try Later")
+    
+    try:
+        filename, filepath = save_audio_file(file)
+        return JSONResponse(
+            status_code=status_code,
+            content={
+                "filename": filename,
+                "message": "File uploaded successfully",
+                "path": filepath
+            }
+        )
+    except HTTPException as he:
+        logger.error(f"HTTPException occurred: {he.detail}")
+        return JSONResponse(
+            status_code=he.status_code,
+            content={"status": "error", "message": he.detail}
+        )
+    except Exception as e:
+        logger.error(f"General exception occurred: {str(e)}")
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"status": "error", "message": "Failed to upload audio file"}
+    )
+
+
+@router.post("/transcribe")
+def transcribe_audio(
+    request: TranscriptionRequest,
+    x_session_id: Optional[str] = Header(None)
+):
+    if audio_pipeline_lock.locked():
+        raise HTTPException(status_code=429, detail="Session Active, Try Later")
+   
+    pipeline = Pipeline(x_session_id)
+   
+    def stream_transcription():
+        for chunk_data in pipeline.run_transcription(request):
+            yield json.dumps(chunk_data) + "\n"
+               
+ 
+    response = StreamingResponse(stream_transcription(), media_type="application/json")
+    response.headers["X-Session-ID"] = pipeline.session_id
+    return response
+
+
+@router.post("/summarize")
+async def summarize_audio(request: SummaryRequest):
+    if audio_pipeline_lock.locked():
+        raise HTTPException(status_code=429, detail="Session Active, Try Later")
+    
+    pipeline = Pipeline(request.session_id)
+    
+    async def event_stream():
+        for token in pipeline.run_summarizer():
+            if token.startswith("[ERROR]:"):
+                logger.error(f"Error while summarizing: {token}")
+                yield json.dumps({"token": "", "error": token}) + "\n"
+                break
+            else:
+                yield json.dumps({"token": token, "error": ""}) + "\n"
+            await asyncio.sleep(0)
+
+    return StreamingResponse(event_stream(), media_type="application/json")
+
+@router.post("/mindmap")
+async def generate_mindmap(request: SummaryRequest):
+    if audio_pipeline_lock.locked():
+        raise HTTPException(status_code=429, detail="Session Active, Try Later")
+    pipeline = Pipeline(request.session_id)
+    try:
+        mindmap_text = pipeline.run_mindmap()
+        logger.info("Mindmap generated successfully.")
+        return {"mindmap": mindmap_text, "error": ""} 
+    except HTTPException as http_exc:
+        raise http_exc      
+    except Exception as e:
+        logger.exception(f"Error during mindmap generation: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Mindmap generation failed: {e}"
+        )
+
+@router.get("/devices")
+def list_audio_devices():
+    result = subprocess.run(
+        ["ffmpeg", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace"
+    )
+    audio_devices = re.findall(r'"(.*?)"\s*\(audio\)', result.stderr)
+    formatted_devices = [f"audio={d}" for d in audio_devices]
+    return {"devices": formatted_devices}
+ 
+ 
+@router.post("/stop-mic")
+def stop_microphone(session_id: str):
+    process = audio_preprocessing.FFMPEG_PROCESSES.pop(session_id, None)
+    if process:
+        logger.info(f"Stopping microphone recording for session {session_id}...")
+        process.terminate()
+        process.wait(timeout=5)
+        return {"status": "stopped", "message": f"Microphone for session {session_id} stopped successfully."}
+    else:
+        return {"status": "idle", "message": f"No active microphone session found for {session_id}."}
+
+@router.get("/performance-metrics")
+def get_summary_metrics(session_id: Optional[str] = Header(None, alias="session_id")):
+    project_config = RuntimeConfig.get_section("Project")
+    location = project_config.get("location")
+    name = project_config.get("name")
+
+    if not session_id:
+        return JSONResponse(
+            content={"error": "Missing required header: session_id"},
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+    if not location or not name:
+        return JSONResponse(
+            content={"error": "Missing project configuration for 'location' or 'name'"},
+            status_code=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        nested_metrics = StorageManager.read_performance_metrics(location, name, session_id)
+        return JSONResponse(
+            content=nested_metrics,
+            status_code=status.HTTP_200_OK
+        )
+    except Exception as e:
+        logger.error(f"Error reading performance metrics: {e}")
+        return JSONResponse(
+            content={"error": "Error reading performance metrics"},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+@router.get("/project")
+def get_project_config():
+    return RuntimeConfig.get_section("Project")
+
+@router.post("/project")
+def update_project_config(payload: ProjectSettings):
+    updates = {k: v for k, v in payload.model_dump().items() if v is not None}
+    if not updates:
+        raise HTTPException(status_code=400, detail="No valid fields to update.")
+    return RuntimeConfig.update_section("Project", updates)
+
+@router.post("/start-monitoring")
+def start_monitoring_endpoint( x_session_id: Optional[str] = Header(None)):
+    project_config = RuntimeConfig.get_section("Project")
+    start_monitoring(os.path.join(project_config.get("location"), project_config.get("name"), x_session_id, "utilization_logs"))
+    return JSONResponse(content={"status": "success", "message": "Monitoring started"})
+
+@router.get("/metrics")
+def get_metrics_endpoint(x_session_id: Optional[str] = Header(None)):
+    if x_session_id is None or "":
+        return ""
+    project_config = RuntimeConfig.get_section("Project")
+    return get_metrics(os.path.join(project_config.get("location"), project_config.get("name"), x_session_id, "utilization_logs"))
+
+@router.get("/platform-info")
+def get_platform_info():
+    try:
+        info = get_platform_and_model_info()
+        return JSONResponse(content=info, status_code=200)
+    except Exception as e:
+        logger.error(f"Error fetching platform info: {e}")
+        return JSONResponse(content={"error": "Error fetching platform info"}, status_code=500)
+
+@router.post("/stop-monitoring")
+def stop_monitoring_endpoint():
+    stop_monitoring()
+    return JSONResponse(content={"status": "success", "message": "Monitoring stopped"})
+
+# Global video analytics service instances per session
+va_services = {}  # {session_id: VideoAnalyticsPipelineService}
+
+@router.post("/start-video-analytics-pipeline")
+def start_video_analytics_pipeline(
+    requests: list[VideoAnalyticsRequest], x_session_id: Optional[str] = Header(None)
+):
+    """
+    Start one or more video analytics pipelines
+
+    Args:
+        requests: List of VideoAnalyticsRequest with pipeline_name, source
+
+    Returns:
+        JSON array with HLS stream addresses for each pipeline
+    """
+    if not x_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required header: x-session-id"
+        )
+
+    if not requests:
+        raise HTTPException(
+            status_code=400, detail="Request array cannot be empty"
+        )
+
+    # Validate all pipeline names
+    valid_pipelines = ["front", "back", "content"]
+    for request in requests:
+        if request.pipeline_name not in valid_pipelines:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid pipeline_name '{request.pipeline_name}'. Must be one of: {valid_pipelines}",
+            )
+        if request.source is None or request.source.strip() == "":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Source cannot be empty for pipeline '{request.pipeline_name}'"
+            )
+
+    results = []
+
+    # Check if a video analytics pipeline is already running for this session
+    with video_analytics_lock:
+        try:
+            # Create or get service for this session
+            if x_session_id not in va_services:
+                project_config = RuntimeConfig.get_section("Project")
+                location = project_config.get("location", "outputs")
+                name = project_config.get("name", "default")
+
+                output_dir = os.path.join(location, name, x_session_id, "va")
+                os.makedirs(output_dir, exist_ok=True)
+
+                va_services[x_session_id] = VideoAnalyticsPipelineService()
+                va_services[x_session_id].x_session_id = x_session_id
+
+            service = va_services[x_session_id]
+
+            # Prepare pipeline options
+            from utils.config_loader import config
+            project_config = RuntimeConfig.get_section("Project")
+            location = project_config.get("location", "outputs")
+            name = project_config.get("name", "default")
+            output_dir = os.path.join(location, name, x_session_id, "va")
+
+            options = PipelineOptions(
+                output_dir=output_dir,
+                output_rtsp=config.va_pipeline.output_rtsp_url,
+                threshold=config.models.va.threshold,
+                record=False,
+            )
+
+            names = [r.pipeline_name for r in requests]
+            record_pipeline = "back" if "back" in names else "content" if "content" in names else "front" if "front" in names else None
+
+            # Launch each pipeline
+            for request in requests:
+                try:
+
+                    options.record = (request.pipeline_name == record_pipeline)
+
+                    # Check if pipeline is already running
+                    if service.is_pipeline_running(request.pipeline_name):
+                        results.append({
+                            "status": "error",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id,
+                            "error": f"Pipeline '{request.pipeline_name}' already running"
+                        })
+                        continue
+
+                    # Launch pipeline
+                    success = service.launch_pipeline(
+                        pipeline_name=request.pipeline_name,
+                        source=request.source,
+                        options=options,
+                    )
+
+                    if not success:
+                        results.append({
+                            "status": "error",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id,
+                            "error": f"Failed to start pipeline '{request.pipeline_name}'"
+                        })
+                    else:
+                        results.append({
+                            "status": "success",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id,
+                            "hls_stream": f"{config.va_pipeline.hls_base_url}/{request.pipeline_name}_stream",
+                            "overlays_embedded": True
+                        })
+                except Exception as e:
+                    logger.error(f"Error starting pipeline '{request.pipeline_name}': {e}")
+                    results.append({
+                        "status": "error",
+                        "pipeline_name": request.pipeline_name,
+                        "session_id": x_session_id,
+                        "error": str(e)
+                    })
+
+            return JSONResponse(content={"results": results}, status_code=200)
+
+        except Exception as e:
+            logger.error(f"Error starting video analytics pipelines: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/stop-video-analytics-pipeline")
+def stop_video_analytics_pipeline(
+    requests: list[VideoAnalyticsRequest], x_session_id: Optional[str] = Header(None)
+):
+    """
+    Stop one or more video analytics pipelines
+
+    Args:
+        requests: List of VideoAnalyticsRequest with pipeline_name
+
+    Returns:
+        JSON array with status messages for each pipeline
+    """
+    if not x_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required header: x-session-id"
+        )
+
+    if not requests:
+        raise HTTPException(
+            status_code=400, detail="Request array cannot be empty"
+        )
+
+    # Validate all pipeline names
+    valid_pipelines = ["front", "back", "content"]
+    for request in requests:
+        if request.pipeline_name not in valid_pipelines:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid pipeline_name '{request.pipeline_name}'. Must be one of: {valid_pipelines}",
+            )
+
+    if x_session_id not in va_services:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No video analytics service found for session {x_session_id}",
+        )
+
+    results = []
+
+    with video_analytics_lock:
+        try:
+            service = va_services[x_session_id]
+
+            # Stop each pipeline
+            for request in requests:
+                try:
+                    # Check if pipeline is running
+                    if not service.is_pipeline_running(request.pipeline_name):
+                        results.append({
+                            "status": "error",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id,
+                            "error": f"Pipeline '{request.pipeline_name}' is not running"
+                        })
+                        continue
+
+                    # Stop the pipeline
+                    success = service.stop_pipeline(request.pipeline_name)
+
+                    if not success:
+                        results.append({
+                            "status": "error",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id,
+                            "error": f"Failed to stop pipeline '{request.pipeline_name}'"
+                        })
+                    else:
+                        results.append({
+                            "status": "success",
+                            "pipeline_name": request.pipeline_name,
+                            "session_id": x_session_id
+                        })
+                except Exception as e:
+                    logger.error(f"Error stopping pipeline '{request.pipeline_name}': {e}")
+                    results.append({
+                        "status": "error",
+                        "pipeline_name": request.pipeline_name,
+                        "session_id": x_session_id,
+                        "error": str(e)
+                    })                                   
+
+            return JSONResponse(content={"results": results}, status_code=200)
+
+        except Exception as e:
+            logger.error(f"Error stopping video analytics pipelines: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/monitor-video-analytics-pipeline")
+async def monitor_video_analytics_pipeline_status(
+    x_session_id: Optional[str] = Header(None)
+):
+    """
+    Monitor all video analytics pipelines status with streaming response
+    
+    Args:
+        x_session_id: Session ID from header
+        
+    Returns:
+        Streaming response with all pipelines status updates
+    """
+    if not x_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required header: x-session-id"
+        )
+
+    if x_session_id not in va_services:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No video analytics service found for session {x_session_id}",
+        )
+
+    service = va_services[x_session_id]
+
+    async def stream_status():
+        async for status_data in service.monitor_pipeline_status():
+            yield json.dumps(status_data) + "\n"
+
+    return StreamingResponse(stream_status(), media_type="application/json")
+
+@router.get("/class-statistics")
+async def get_class_statistics(x_session_id: Optional[str] = Header(None)):
+    """
+    Get class statistics with real-time streaming updates
+
+    Returns streaming JSON data with statistics updated every 5 seconds:
+        {
+            "student_count": 99,
+            "stand_count": 99,
+            "raise_up_count": 99,
+            "stand_reid": [
+                {"student_id": 1, "count": 15},
+                {"student_id": 2, "count": 23}
+            ]
+        }
+    """
+    if not x_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required header: x-session-id"
+        )
+
+    if x_session_id not in va_services:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No video analytics service found for session {x_session_id}",
+        )
+
+    service = va_services[x_session_id]
+
+    # Get the front_posture.txt file path
+    project_config = RuntimeConfig.get_section("Project")
+    location = project_config.get("location", "outputs")
+    name = project_config.get("name", "default")
+    output_dir = os.path.join(location, name, x_session_id, "va")
+    front_posture_file = os.path.join(output_dir, "front_posture.txt")
+
+    async def stream_statistics():
+        stats_state = None  # Will hold the state for incremental processing
+
+        try:
+            while True:
+                # Get incremental statistics
+                stats, stats_state = service.get_pose_stats(
+                    front_posture_file, stats_state
+                )
+
+                yield json.dumps(stats) + "\n"
+
+                # Wait 5 seconds before next update
+                await asyncio.sleep(5)
+
+        except Exception as e:
+            logger.error(f"Error streaming class statistics: {e}")
+            yield json.dumps({"error": str(e)}) + "\n"
+
+    return StreamingResponse(stream_statistics(), media_type="application/json")
+
+@router.post("/mark-video-usage")
+def mark_video_usage(
+    session_id: str = Header(None, alias="X-Session-ID")
+):
+    """
+    Mark that a video is being used in the current session.
+
+    """
+    if not session_id:
+        raise HTTPException(
+            status_code=400,
+            detail="X-Session-ID header is required"
+        )
+    
+    try:
+        with SessionState._lock:
+            if session_id not in SessionState._sessions:
+                SessionState._sessions[session_id] = {}
+            SessionState._sessions[session_id]['has_video'] = True
+        
+        logger.info(f"Session {session_id}: Video usage marked")
+        return JSONResponse(
+            status_code=200,
+            content={"status": "success", "message": "Video usage marked for session"}
+        )
+        
+    except Exception as e:
+        logger.error(f"Session {session_id}: Error marking video usage: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error marking video usage: {e}"
+        )
+
+@router.post("/store-video-duration")
+def store_video_duration(
+    request: VideoDurationRequest,
+    session_id: str = Header(None, alias="X-Session-ID")
+):
+    """
+    Store video duration 
+
+    """
+    if not session_id:
+        raise HTTPException(
+            status_code=400,
+            detail="X-Session-ID header is required"
+        )
+    
+    try:
+        duration = request.duration
+        
+        if not duration or duration <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid duration: duration must be greater than 0"
+            )
+        
+        # Store the video duration in session state
+        SessionState.set_video_duration(session_id, duration)
+        
+        return JSONResponse(
+            status_code=200,
+            content={"status": "success", "message": f"Video duration stored: {duration:.2f}s"}
+        )
+        
+    except HTTPException as http_exc:
+        raise http_exc
+    except Exception as e:
+        logger.error(f"Session {session_id}: Error storing video duration: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error storing video duration: {e}"
+        )
+
+@router.post("/store-audio-duration")
+def store_audio_duration(
+    request: VideoDurationRequest,
+    session_id: str = Header(None, alias="X-Session-ID")
+):
+    """
+    Store audio duration 
+
+    """
+    
+    if not session_id:
+        raise HTTPException(
+            status_code=400,
+            detail="X-Session-ID header is required"
+        )
+    
+    try:
+        duration = request.duration
+        
+        if not duration or duration <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid duration: duration must be greater than 0"
+            )
+        
+        SessionState.set_audio_duration(session_id, duration)
+
+        with SessionState._lock:
+            if session_id not in SessionState._sessions:
+                SessionState._sessions[session_id] = {}
+            SessionState._sessions[session_id]['has_audio'] = True
+
+        return JSONResponse(
+            status_code=200,
+            content={"status": "success", "message": f"Audio duration stored: {duration:.2f}s"}
+        )
+        
+    except HTTPException as http_exc:
+        raise http_exc
+    except Exception as e:
+        logger.error(f"Session {session_id}: Error storing audio duration: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error storing audio duration: {e}"
+        )
+
+@router.post("/content-segmentation")
+def content_segmentation(request: SummaryRequest):
+    """
+    Generate content-wise segmentation from teacher transcription.
+    Expects transcription.txt to exist for the session.
+    """
+
+    if audio_pipeline_lock.locked():
+        raise HTTPException(status_code=429, detail="Session Active, Try Later")
+
+    pipeline = Pipeline(request.session_id)
+    
+    # Log session state before validation
+    session_state = SessionState.get_session_state(request.session_id)
+    logger.info(f"📋 Content-segmentation request for session: {request.session_id}")
+    logger.info(f"   Session state: {session_state}")
+
+    try:
+        contents_json = pipeline.run_content_segmentation()
+        logger.info("✅ content segmentation generated successfully.")
+        return JSONResponse(content={"session_id": request.session_id})
+
+    except HTTPException as http_exc:
+        raise http_exc
+
+    except Exception as e:
+        logger.exception(f"❌ Error during content segmentation: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail=f"content segmentation failed: {e}"
+        )
+
+@router.post("/search-content")
+def search_content(request: SearchRequest):
+
+    pipeline = Pipeline(request.session_id)
+
+    try:
+        results = pipeline.search_content(
+            query=request.query,
+            top_k=request.top_k
+        )
+
+        return {
+            "session_id": request.session_id,
+            "query": request.query,
+            "results": results
+        }
+
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Search failed: {e}"
+        )
+
+@router.get("/check-recorded-videos")
+def check_recorded_videos(x_session_id: Optional[str] = Header(None)):
+    """
+    Check which video files were saved for a session after RTSP recording.
+    Returns the priority-ordered available video (back > board > front).
+
+    """
+    if not x_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required header: x-session-id"
+        )
+    
+    try:
+        project_config = RuntimeConfig.get_section("Project")
+        base_path = os.path.join(
+            project_config.get("location"),
+            project_config.get("name"),
+            x_session_id
+        )
+        
+        if not os.path.exists(base_path):
+            logger.warn(f"Session path does not exist: {base_path}")
+            return JSONResponse(
+                content={
+                    "session_id": x_session_id,
+                    "back": None,
+                    "board": None,
+                    "front": None,
+                    "selected_video": None,
+                    "message": "No session path found"
+                },
+                status_code=200
+            )
+        
+        # Check which videos exist
+        videos = {
+            "back": None,
+            "board": None, 
+            "front": None,
+        }
+        
+        back_path = os.path.join(base_path, "back.mp4")
+        content_path = os.path.join(base_path, "content.mp4") 
+        front_path = os.path.join(base_path, "front.mp4")
+        
+        if os.path.exists(back_path):
+            videos["back"] = back_path
+        if os.path.exists(content_path):
+            videos["board"] = content_path  
+        if os.path.exists(front_path):
+            videos["front"] = front_path
+        
+        # Select highest priority video (back > board > front)
+        selected_video = None
+        if videos["back"]:
+            selected_video = "back"
+        elif videos["board"]:
+            selected_video = "board"
+        elif videos["front"]:
+            selected_video = "front"
+        
+        return JSONResponse(
+            content={
+                "session_id": x_session_id,
+                "back": videos["back"],
+                "board": videos["board"],
+                "front": videos["front"],
+                "selected_video": selected_video,
+                "selected_path": videos[selected_video] if selected_video else None
+            },
+            status_code=200
+        )
+        
+    except Exception as e:
+        logger.error(f"Error checking recorded videos: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/recorded-video/{videoType}")
+def get_recorded_video(videoType: str, x_session_id: Optional[str] = Header(None), session_id: Optional[str] = None):
+    """
+    Stream a recorded video file (back.mp4, board.mp4, or front.mp4).
+
+    """
+    # Accept session ID from either header or query parameter
+    actual_session_id = x_session_id or session_id
+    if not actual_session_id:
+        raise HTTPException(
+            status_code=400, detail="Missing required session ID: x-session-id header or ?session_id query parameter"
+        )
+    
+    if videoType not in ['back', 'board', 'front']:
+        raise HTTPException(
+            status_code=400, detail=f"Invalid videoType: {videoType}. Must be 'back', 'board', or 'front'"
+        )
+    
+    try:
+        backend_video_type = "content" if videoType == "board" else videoType
+        
+        project_config = RuntimeConfig.get_section("Project")
+        video_path = os.path.join(
+            project_config.get("location"),
+            project_config.get("name"),
+            actual_session_id,
+            f"{backend_video_type}.mp4"
+        )
+        
+        if not os.path.exists(video_path):
+            raise HTTPException(
+                status_code=404, 
+                detail=f"Video file not found: {videoType}.mp4"
+            )
+        
+        logger.info(f"Serving video file: {video_path} for session {actual_session_id}")
+        
+        file_response = FileResponse(
+            path=video_path,
+            media_type="video/mp4",
+            filename=f"{videoType}.mp4"
+        )
+        file_response.headers["Accept-Ranges"] = "bytes"
+        file_response.headers["Access-Control-Allow-Origin"] = "*"
+        file_response.headers["Cache-Control"] = "no-cache"
+        
+        return file_response
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Error serving recorded video: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+def register_routes(app: FastAPI):
+    app.include_router(router)

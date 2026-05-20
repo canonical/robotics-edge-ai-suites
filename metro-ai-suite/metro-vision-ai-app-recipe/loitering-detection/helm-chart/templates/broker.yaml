@@ -1,0 +1,75 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deployment-broker
+  labels:
+    app: broker
+  namespace: {{ $.Values.namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: broker
+  template:
+    metadata:
+      labels:
+        app: broker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+      - name: mqtt
+        image: {{ $.Values.mqtt_broker.image }}:{{ $.Values.mqtt_broker.imageTag }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+              - ALL
+        ports:
+        - containerPort: {{ $.Values.config.mqtt_broker.int.mqtt_port }}
+          name: mqtt
+        env:
+        - name: http_proxy
+          value: {{ $.Values.env.http_proxy }}
+        - name: https_proxy
+          value: {{ $.Values.env.https_proxy }}
+        - name: no_proxy
+          value: "{{ $.Values.env.no_proxy }},{{ $.Values.env.HOST_IP }}"
+        volumeMounts:
+        - name: mosquitto-config-volume
+          mountPath: /mosquitto/config
+      volumes:
+      - name: mosquitto-config-volume
+        configMap:
+          name: broker
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: broker
+  namespace: {{ $.Values.namespace }}
+  labels:
+    app: broker
+spec:
+  type: ClusterIP
+  ports:
+  - port: {{ $.Values.config.mqtt_broker.int.mqtt_port }}
+    targetPort: {{ $.Values.config.mqtt_broker.int.mqtt_port }}
+    name: mqtt
+    protocol: TCP
+  selector:
+    app: broker
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  namespace: {{ .Values.namespace }}
+  name: broker
+data:
+  mosquitto.conf: |
+    allow_anonymous true
+    listener 1883
