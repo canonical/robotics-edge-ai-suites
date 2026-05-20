@@ -1,0 +1,20 @@
+name: intel-demo
+base: ubuntu@24.04
+sdks:
+  - name: openvino
+    channel: 2026/stable
+  - name: opencode
+  - name: ros2
+    channel: jazzy
+  - name: uv
+    channel: latest/stable
+  - name: jupyter
+    channel: latest/stable
+  - name: system
+    plugs:
+      jupyter:
+        interface: tunnel
+        endpoint: 127.0.0.1:8889
+connections:
+  - plug: jupyter:venv
+    slot: uv:venv
