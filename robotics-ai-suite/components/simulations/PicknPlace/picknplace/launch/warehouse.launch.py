@@ -222,7 +222,7 @@ def generate_launch_description():
             'pedestal_height': '0.16',
             'use_sim_time': use_sim_time,
             'launch_stack': launch_stack,
-            'wait_on': 'action /arm1/arm_controller/follow_joint_trajectory',
+            #'wait_on': 'action /arm1/arm_controller/follow_joint_trajectory',
         }.items()
     )
     ld.add_action(arm2_launch_cmd)
