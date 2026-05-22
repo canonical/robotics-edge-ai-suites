@@ -8,6 +8,6 @@ sdks:
     channel: latest/stable
   - name: project-intel-packages
 actions:
-  launch-ros-object-detection: |
+  ros-object-detection: |
     source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU
