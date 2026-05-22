@@ -1,0 +1,2 @@
+# uv sync
+rosdep install --from-paths . --ignore-src -r -y
