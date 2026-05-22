@@ -23,7 +23,9 @@ echo -e "\nPackage: ros-jazzy-openvino-node\nPin: version 2025.3.0*\nPin-Priorit
 apt-get update
 apt-get install -y --allow-downgrades libze1 libze-intel-gpu1
 apt install debconf-utils
-DEBIAN_FRONTEND=noninteractive apt-get install -y ros-jazzy-openvino-node
+apt install openvino
+echo "ros-jazzy-openvino-node openvino-node/models boolean true" | sudo debconf-set-selections
+PIP_DEFAULT_TIMEOUT=100 DEBIAN_FRONTEND=noninteractive apt-get install -y ros-jazzy-openvino-node
 
 # Setup realsense camera SDK
 mkdir -p /etc/apt/keyrings
