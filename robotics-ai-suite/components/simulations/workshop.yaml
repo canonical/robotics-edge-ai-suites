@@ -13,5 +13,4 @@ actions:
     source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
   ros-object-detection: |
-    sudo apt install ros-jazzy-object-detection-tutorial
     QT_QPA_PLATFORM=xcb ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU

@@ -44,3 +44,6 @@ curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null    
 apt-get update
 apt-get install gz-harmonic
+
+# Setup Object Detection Tutorial
+apt-get install -y ros-jazzy-object-detection-tutorial

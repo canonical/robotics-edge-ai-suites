@@ -107,7 +107,7 @@ QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
 workshop run ros-object-detection
 ```
 
-This installs the `ros-jazzy-object-detection-tutorial` package and launches the OpenVINO-based object detection demo on CPU:
+This launches the OpenVINO-based object detection demo on CPU (the `ros-jazzy-object-detection-tutorial` package is pre-installed during workshop setup):
 
 ```
 ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU
