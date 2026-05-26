@@ -10,32 +10,138 @@ SPDX-License-Identifier: Apache-2.0
 
 A collection of ROS 2 simulation packages and tutorials for robotics applications, including TurtleSim tutorials, RealSense camera simulations, and Pick & Place demonstrations using Gazebo. These simulations provide a comprehensive environment for testing and developing autonomous mobile robot (AMR) applications.
 
-## Get Started
+## Get Started with Workshop
 
-### System Requirements
+This project uses [Canonical Workshop](https://canonical-workshop.readthedocs-hosted.com/) to provide a reproducible development environment with ROS 2 Jazzy, Gazebo, Intel APT repositories, and all required dependencies pre-configured.
 
-Prepare the target system following the [official documentation](https://docs.openedgeplatform.intel.com/2026.0/edge-ai-suites/robotics-ai-suite/robotics/gsg_robot/index.html).
+### Prerequisites
 
-### Build
+Install the Workshop CLI. See the [Workshop documentation](https://canonical-workshop.readthedocs-hosted.com/) for installation instructions.
 
-To build debian packages, export `ROS_DISTRO` env variable to desired platform and run `make package` command. After build process successfully finishes, built packages will be available in the `output/` directory. The following command is an example for `Jazzy` distribution.
+### Launch the Workshop
+
+From the project root directory (where `workshop.yaml` is located), run:
+
+```bash
+workshop launch
+```
+
+This will create an Ubuntu 24.04 container with:
+
+- ROS 2 Jazzy
+- Gazebo Harmonic
+- Intel ECI/AMR APT repositories
+- Intel OpenVINO runtime and ROS packages
+- Intel RealSense camera SDK and ROS packages
+- OpenCode agent
+
+The initial setup may take several minutes as it installs all dependencies.
+
+### Connect Interface Plugs
+
+The ROS 2 SDK provides `desktop` and `gpu` interface plugs that must be connected to enable GUI applications (Gazebo, RViz2, etc.) and GPU acceleration.
+
+Connect the desktop interface (required for any GUI application):
+
+```bash
+workshop connect intel-demo/ros2:desktop
+```
+
+Connect the GPU interface (required for hardware-accelerated rendering):
+
+```bash
+workshop connect intel-demo/ros2:gpu
+```
+
+Connect the OpenCode interfaces to persist configuration and data across workshop updates:
+
+```bash
+workshop connect intel-demo/opencode:opencode-config
+workshop connect intel-demo/opencode:opencode-data
+```
+
+You can verify the connections with:
+
+```bash
+workshop connections
+```
+
+### Open a Shell
+
+Once the workshop is running and interfaces are connected, open a shell with:
+
+```bash
+workshop shell
+```
+
+This opens a shell session inside the workshop environment. All subsequent commands should be run from within this shell.
+
+### Workshop Actions
+
+The workshop defines pre-configured actions in `workshop.yaml`. Run them with `workshop run <action>`.
+
+#### Build the project
+
+```bash
+workshop run build
+```
+
+This runs `colcon build` inside the workspace to compile all ROS 2 packages from source.
+
+#### Launch the Pick & Place simulation
+
+```bash
+workshop run simulation
+```
+
+This sources the built workspace and launches the Pick & Place warehouse simulation in Gazebo:
+
+```
+source /home/workshop/workspace/install/setup.bash
+QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
+```
+
+#### Run the Object Detection tutorial
+
+```bash
+workshop run ros-object-detection
+```
+
+This installs the `ros-jazzy-object-detection-tutorial` package and launches the OpenVINO-based object detection demo on CPU:
+
+```
+ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU
+```
+
+### Typical Workflow
+
+```bash
+# 1. Launch the workshop
+workshop launch
+
+# 2. Connect desktop, GPU, and OpenCode interfaces
+workshop connect intel-demo/ros2:desktop
+workshop connect intel-demo/ros2:gpu
+workshop connect intel-demo/opencode:opencode-config
+workshop connect intel-demo/opencode:opencode-data
+
+# 3. Open a shell
+workshop shell
+
+# 4. Build the ROS 2 packages
+workshop run build
+
+# 5. Run the simulation
+workshop run simulation
+```
+
+## Building Debian Packages (without Workshop)
+
+To build debian packages outside of the workshop, export `ROS_DISTRO` and run `make package`. Built packages will be available in the `output/` directory.
 
 ```bash
 ROS_DISTRO=jazzy make package
 ```
-
-You can list all built packages:
-
-```bash
-$ ls output/|grep -i .deb
-ros-jazzy-gazebo-plugins_2.3-1_amd64.deb
-ros-jazzy-picknplace_2.3-1_amd64.deb
-ros-jazzy-realsense2-tutorial_2.3-1_amd64.deb
-ros-jazzy-robot-config_2.3-1_amd64.deb
-ros-jazzy-turtlesim-tutorial_2.3-1_amd64.deb
-```
-
-`*build-deps*.deb` packages are generated during build process and installation of such packages can be skipped on target platform.
 
 To clean all build artifacts:
 
@@ -43,31 +149,9 @@ To clean all build artifacts:
 make clean
 ```
 
-### Install
-
-If Ubuntu 22.04 with Humble is used, then run
-
-```bash
-source /opt/ros/humble/setup.bash
-```
-
-If Ubuntu 24.04 with Jazzy is used, then run
-
-```bash
-source /opt/ros/jazzy/setup.bash
-```
-
-Finally, install the Debian packages that were built via ``make package``:
-
-```bash
-sudo apt update
-cd output/
-sudo apt install ./*.deb
-```
-
 ### Test
 
-To run unit tests (implemented with ``colcon``) execute the below command with target ``ROS_DISTRO`` (example for Jazzy):
+To run unit tests with `colcon`:
 
 ```bash
 ROS_DISTRO=jazzy make test
@@ -75,75 +159,21 @@ ROS_DISTRO=jazzy make test
 
 ### Development
 
-There is a set of prepared Makefile targets to speed up the development.
-
-In particular, use the following Makefile target to run code linters.
+Run code linters:
 
 ```bash
 make lint
 ```
 
-Alternatively, you can run linters individually.
+Or individually: `make lint-bash`, `make lint-clang`, `make lint-python`, `make lint-yaml`, `make lint-json`, `make lint-markdown`, `make lint-githubactions`.
 
-```bash
-make lint-bash
-make lint-clang
-make lint-githubactions
-make lint-json
-make lint-markdown
-make lint-python
-make lint-yaml
-```
-
-To run license compliance validation:
+Run license compliance validation:
 
 ```bash
 make license-check
 ```
 
-To see a full list of available Makefile targets:
-
-```bash
-$ make help
-Target               Description
-------               -----------
-clean                Clean up generated Debian packages and artifacts
-help                 Help message
-license-check        Perform a REUSE license check using docker container https://hub.docker.com/r/fsfe/reuse
-lint                 Run all sub-linters using super-linter (using linters defined for this repo only)
-lint-all             Run super-linter over entire repository (auto-detects code to lint)
-lint-bash            Run Bash linter using super-linter
-lint-clang           Run clang linter using super-linter
-lint-githubactions   Run Github Actions linter using super-linter
-lint-json            Run JSON linter using super-linter
-lint-markdown        Run Markdown linter using super-linter
-lint-python          Run Python linter using super-linter
-lint-yaml            Run YAML linter using super-linter
-package              Build Debian packages
-source-package       Create source package tarball
-test                 Test with existing packages or build & test with Colcon
-```
-
-## Usage
-
-The simulations component provides several simulation packages and tutorials:
-
-### TurtleSim Tutorial
-
-Basic ROS 2 tutorial using TurtleSim for learning ROS 2 concepts and testing simple robot behaviors.
-
-### RealSense2 Tutorial
-
-Simulation environment for Intel RealSense depth cameras, allowing testing of perception and vision-based applications without physical hardware.
-
-### Pick & Place Simulation
-
-Complete Pick & Place demonstration in Gazebo simulation environment, including:
-- Robot configuration packages
-- Custom Gazebo plugins for robotic manipulation
-- Pick & Place task implementation
-
-These simulations can be launched individually or combined depending on your testing requirements. Refer to the individual package documentation and launch files for specific usage instructions.
+See all available targets with `make help`.
 
 ## Documentation
 
