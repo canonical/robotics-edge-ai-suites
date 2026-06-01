@@ -1,7 +1,15 @@
 #!/bin/bash -e
 
-echo "Installing and initializing LXD..."
-sudo snap install lxd --channel=6/stable
+
+echo "Checking LXD installation status..."
+if ! snap list lxd &> /dev/null; then
+    echo "LXD not found. Installing LXD (6/stable)..."
+    sudo snap install lxd --channel=6/stable
+else
+    echo "LXD is already installed. Ensuring it is on channel 6/stable..."
+    sudo snap refresh lxd --channel=6/stable
+fi
+
 sudo lxd init --auto
 
 echo "Installing Workshop..."
