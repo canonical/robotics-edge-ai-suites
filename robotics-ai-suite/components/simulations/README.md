@@ -16,7 +16,11 @@ This project uses [Canonical Workshop](https://canonical-workshop.readthedocs-ho
 
 ### Prerequisites
 
-Install the Workshop CLI. See the [Workshop documentation](https://canonical-workshop.readthedocs-hosted.com/) for installation instructions.
+Use the provided setup script to install and initialize LXD and install the Workshop CLI:
+
+```bash
+bash install.sh
+```
 
 ### Launch the Workshop
 

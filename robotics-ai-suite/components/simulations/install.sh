@@ -10,8 +10,14 @@ sudo snap install workshop --classic
 echo "Waiting for network components to settle..."
 sleep 5
 
-echo "Applying nftables rules for workshopbr0..."
-sudo nft insert rule ip filter DOCKER-USER iifname workshopbr0 accept
-sudo nft insert rule ip filter DOCKER-USER oifname workshopbr0 ct state related,established accept
+# Check if the DOCKER-USER chain actually exists in nftables
+if sudo nft list chain ip filter DOCKER-USER &> /dev/null; then
+    echo "Applying nftables rules for workshopbr0..."
+    echo "==> Docker firewall chain detected! Applying workshopbr0 rules..."
+    sudo nft insert rule ip filter DOCKER-USER iifname workshopbr0 accept
+    sudo nft insert rule ip filter DOCKER-USER oifname workshopbr0 ct state related,established accept
+else
+    echo "==> Docker chain not detected. Skipping nftables modifications."
+fi
 
 echo "Setup finished successfully!"
