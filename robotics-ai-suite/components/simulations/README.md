@@ -44,7 +44,7 @@ The initial setup may take several minutes as it installs all dependencies.
 ### Connect Interface Plugs
 
 Workshop SDKs provide interface plugs and mounted directories for integration with the host system.
-In this workshop, the required plugs are configured to auto-connect apart from `desktop`,
+In this Workshop, the required plugs are configured to auto-connect apart from `desktop`,
 which must be connected manually for GUI applications such as Gazebo and RViz2.
 
 Connect the desktop interface with:
@@ -56,7 +56,7 @@ workshop connect intel-demo/ros2:desktop
 All the connections can be listed with:
 
 ```bash
-workshop connections
+workshop connections --all
 ```
 
 The SDKs also mount directories to share configuration files and data with the host, for example for OpenCode.
@@ -66,24 +66,35 @@ You can inspect the mounted directories with:
 workshop info intel-demo
 ```
 
+By default, OpenCode mounts are created under the Workshop-managed storage directory.
+If you want to remount them to the standard host locations for OpenCode,
+remount the directories as follows:
+
+```bash
+workshop stop
+workshop remount intel-demo/opencode:opencode-data ~/.local/share/opencode
+workshop remount intel-demo/opencode:opencode-config ~/.config/opencode/
+workshop start
+```
+
 ### Open a Shell
 
-Once the workshop is running and interfaces are connected, open a shell with:
+Once the Workshop is running and interfaces are connected, open a shell with:
 
 ```bash
 workshop shell
 ```
 
-This opens a shell session inside the workshop environment. All subsequent commands should be run from within this shell.
+This opens a shell session inside the Workshop environment. All subsequent commands should be run from within this shell.
 
 ### Connect VS Code to the Workshop
 
-This workshop includes the `vscode-remote` SDK,
-so you can connect your local VS Code instance directly to the running workshop environment.
+This Workshop includes the `vscode-remote` SDK,
+so you can connect your local VS Code instance directly to the running Workshop environment.
 
 First, install the VS Code [Remote Development extension pack](https://code.visualstudio.com/docs/remote/remote-overview) on your local machine.
 
-Then, list the workshop tasks to see the SSH target exposed by the SDK:
+Then, list the Workshop tasks to see the SSH target exposed by the SDK:
 
 ```bash
 workshop tasks
@@ -101,22 +112,22 @@ This can be opened from the terminal with the following command:
 code --folder-uri vscode-remote://ssh-remote+workshop@10.220.248.231/project
 ```
 
-For the full workflow, see the Workshop documentation: [How to connect your local VS Code to a workshop](https://ubuntu.com/workshop/docs/how-to/develop-with-workshops/connect-vscode/).
+For the full workflow, see the Workshop documentation: [How to connect your local VS Code to a Workshop](https://ubuntu.com/workshop/docs/how-to/develop-with-workshops/connect-vscode/).
 
 ### Use OpenCode
 
-OpenCode has been added as an SDK to this workshop, run it with:
+OpenCode has been added as an SDK to this Workshop, run it with:
 
 ```bash
 workshop exec intel-demo -- opencode
 ```
 
-This opens OpenCode inside the workshop so you can interact with it and submit queries.
+This opens OpenCode inside the Workshop so you can interact with it and submit queries.
 
 
 ### Workshop Actions
 
-The workshop defines pre-configured actions in `workshop.yaml`. Run them with `workshop run <action>`.
+The Workshop defines pre-configured actions in `workshop.yaml`. Run them with `workshop run <action>`.
 
 #### Build the project
 
@@ -145,7 +156,7 @@ QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
 workshop run ros-object-detection
 ```
 
-This launches the OpenVINO-based object detection demo on CPU (the `ros-jazzy-object-detection-tutorial` package is pre-installed during workshop setup):
+This launches the OpenVINO-based object detection demo on CPU (the `ros-jazzy-object-detection-tutorial` package is pre-installed during Workshop setup):
 
 ```
 ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU
@@ -154,13 +165,13 @@ ros2 launch object_detection_tutorial openvino_object_detection.launch.py device
 ### Typical Workflow
 
 ```bash
-# 1. Launch the workshop
+# 1. Launch the Workshop
 workshop launch
 
 # 2. Connect the desktop interface
 workshop connect intel-demo/ros2:desktop
 
-# 3. Optionally connect VS Code to the workshop
+# 3. Optionally connect VS Code to the Workshop
 workshop tasks
 
 # 4. Open a shell
@@ -175,7 +186,7 @@ workshop run simulation
 
 ## Building Debian Packages (without Workshop)
 
-To build debian packages outside of the workshop, export `ROS_DISTRO` and run `make package`. Built packages will be available in the `output/` directory.
+To build debian packages outside of the Workshop, export `ROS_DISTRO` and run `make package`. Built packages will be available in the `output/` directory.
 
 ```bash
 ROS_DISTRO=jazzy make package
