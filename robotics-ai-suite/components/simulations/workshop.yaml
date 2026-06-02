@@ -1,11 +1,9 @@
 name: intel-demo
-base: ubuntu@24.04
+base: ubuntu@22.04
 sdks:
   - name: opencode
   - name: ros2
-    channel: jazzy
-  - name: uv
-    channel: latest/stable
+    channel: humble/stable
   - name: vscode-remote
   - name: project-intel-packages
 actions:

@@ -1,2 +1,5 @@
 # uv sync
-rosdep install --from-paths . --ignore-src -r -y
+rosdep update
+
+EATMYDATA_PATH="/usr/lib/x86_64-linux-gnu/libeatmydata.so"
+LD_PRELOAD="${EATMYDATA_PATH}" rosdep install --from-paths . --ignore-src -r -y
