@@ -6,6 +6,7 @@ sdks:
     channel: jazzy
   - name: uv
     channel: latest/stable
+  - name: vscode-remote
   - name: project-intel-packages
 actions:
   build: colcon build

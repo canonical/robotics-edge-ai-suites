@@ -43,31 +43,27 @@ The initial setup may take several minutes as it installs all dependencies.
 
 ### Connect Interface Plugs
 
-The ROS 2 SDK provides `desktop` and `gpu` interface plugs that must be connected to enable GUI applications (Gazebo, RViz2, etc.) and GPU acceleration.
+Workshop SDKs provide interface plugs and mounted directories for integration with the host system.
+In this workshop, the required plugs are configured to auto-connect apart from `desktop`,
+which must be connected manually for GUI applications such as Gazebo and RViz2.
 
-Connect the desktop interface (required for any GUI application):
+Connect the desktop interface with:
 
 ```bash
 workshop connect intel-demo/ros2:desktop
 ```
 
-Connect the GPU interface (required for hardware-accelerated rendering):
-
-```bash
-workshop connect intel-demo/ros2:gpu
-```
-
-Connect the OpenCode interfaces to persist configuration and data across workshop updates:
-
-```bash
-workshop connect intel-demo/opencode:opencode-config
-workshop connect intel-demo/opencode:opencode-data
-```
-
-You can verify the connections with:
+All the connections can be listed with:
 
 ```bash
 workshop connections
+```
+
+The SDKs also mount directories to share configuration files and data with the host, for example for OpenCode.
+You can inspect the mounted directories with:
+
+```bash
+workshop info intel-demo
 ```
 
 ### Open a Shell
@@ -79,6 +75,44 @@ workshop shell
 ```
 
 This opens a shell session inside the workshop environment. All subsequent commands should be run from within this shell.
+
+### Connect VS Code to the Workshop
+
+This workshop includes the `vscode-remote` SDK,
+so you can connect your local VS Code instance directly to the running workshop environment.
+
+First, install the VS Code [Remote Development extension pack](https://code.visualstudio.com/docs/remote/remote-overview) on your local machine.
+
+Then, list the workshop tasks to see the SSH target exposed by the SDK:
+
+```bash
+workshop tasks
+```
+
+The output will include a hint similar to:
+
+```text
+VS Code -> Open Remote Window -> Connect to Host -> workshop@10.41.49.51
+```
+
+This can be opened from the terminal with the following command:
+
+```bash
+code --folder-uri vscode-remote://ssh-remote+workshop@10.220.248.231/project
+```
+
+For the full workflow, see the Workshop documentation: [How to connect your local VS Code to a workshop](https://ubuntu.com/workshop/docs/how-to/develop-with-workshops/connect-vscode/).
+
+### Use OpenCode
+
+OpenCode has been added as an SDK to this workshop, run it with:
+
+```bash
+workshop exec intel-demo -- opencode
+```
+
+This opens OpenCode inside the workshop so you can interact with it and submit queries.
+
 
 ### Workshop Actions
 
@@ -123,19 +157,19 @@ ros2 launch object_detection_tutorial openvino_object_detection.launch.py device
 # 1. Launch the workshop
 workshop launch
 
-# 2. Connect desktop, GPU, and OpenCode interfaces
+# 2. Connect the desktop interface
 workshop connect intel-demo/ros2:desktop
-workshop connect intel-demo/ros2:gpu
-workshop connect intel-demo/opencode:opencode-config
-workshop connect intel-demo/opencode:opencode-data
 
-# 3. Open a shell
+# 3. Optionally connect VS Code to the workshop
+workshop tasks
+
+# 4. Open a shell
 workshop shell
 
-# 4. Build the ROS 2 packages
+# 5. Build the ROS 2 packages
 workshop run build
 
-# 5. Run the simulation
+# 6. Run the simulation
 workshop run simulation
 ```
 
