@@ -1,3 +1,4 @@
+apt-get -y install eatmydata
 # Setup Intel Autonomous Mobile Robot APT Repositories
 wget -O- https://eci.intel.com/repos/gpg-keys/GPG-PUB-KEY-INTEL-ECI.gpg | sudo tee /usr/share/keyrings/eci-archive-keyring.gpg > /dev/null
 echo "deb [signed-by=/usr/share/keyrings/eci-archive-keyring.gpg] https://eci.intel.com/repos/$(source /etc/os-release && echo $VERSION_CODENAME) isar main" | sudo tee /etc/apt/sources.list.d/eci.list > /dev/null
@@ -21,11 +22,11 @@ echo -e "\nPackage: openvino\nPin: version 2025.3.0*\nPin-Priority: 1001" | sudo
 echo -e "\nPackage: ros-jazzy-openvino-wrapper-lib\nPin: version 2025.3.0*\nPin-Priority: 1002" | sudo tee -a /etc/apt/preferences.d/intel-openvino
 echo -e "\nPackage: ros-jazzy-openvino-node\nPin: version 2025.3.0*\nPin-Priority: 1002" | sudo tee -a /etc/apt/preferences.d/intel-openvino
 apt-get update
-apt-get install -y --allow-downgrades libze1 libze-intel-gpu1
-apt install debconf-utils
-apt install openvino
+eatmydata apt-get install -y --allow-downgrades libze1 libze-intel-gpu1
+eatmydata apt-get install debconf-utils
+eatmydata apt-get install openvino
 echo "ros-jazzy-openvino-node openvino-node/models boolean true" | sudo debconf-set-selections
-PIP_DEFAULT_TIMEOUT=100 DEBIAN_FRONTEND=noninteractive apt-get install -y ros-jazzy-openvino-node
+PIP_DEFAULT_TIMEOUT=100 DEBIAN_FRONTEND=noninteractive eatmydata apt-get install -y ros-jazzy-openvino-node
 
 # Setup realsense camera SDK
 mkdir -p /etc/apt/keyrings
@@ -35,15 +36,15 @@ echo -e "Package: librealsense2*\nPin: version 2.56.5-0~realsense.17055\nPin-Pri
 echo -e "Package: ros-jazzy-librealsense2*\nPin: version 2.56.4*\nPin-Priority: 1001\n" | sudo tee -a /etc/apt/preferences.d/librealsense
 echo -e "Package: ros-jazzy-realsense2*\nPin: version 4.56.4*\nPin-Priority: 1001" | sudo tee -a /etc/apt/preferences.d/librealsense
 apt-get update
-apt-get install -y --allow-downgrades ros-jazzy-librealsense2
-apt-get install librealsense2-dkms
-apt-get install librealsense2
+eatmydata apt-get install -y --allow-downgrades ros-jazzy-librealsense2
+eatmydata apt-get install librealsense2-dkms
+eatmydata apt-get install librealsense2
 
 # Setup Gazebo
 curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null    
 apt-get update
-apt-get install gz-harmonic
+eatmydata apt-get install gz-harmonic
 
 # Setup Object Detection Tutorial
-apt-get install -y ros-jazzy-object-detection-tutorial
+eatmydata apt-get install -y ros-jazzy-object-detection-tutorial
