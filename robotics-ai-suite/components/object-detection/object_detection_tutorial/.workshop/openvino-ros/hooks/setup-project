@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+
+OVERLAY_LINE='source /opt/openvino_node_ws/install/setup.bash'
+
+if [[ -f /opt/openvino_node_ws/install/setup.bash ]]; then
+	if ! grep -Fq "$OVERLAY_LINE" "$HOME/.bashrc"; then
+		printf "\n# OpenVINO ROS2 source overlay\n%s\n" "$OVERLAY_LINE" >> "$HOME/.bashrc"
+	fi
+	echo "Configured OpenVINO overlay in ~/.bashrc"
+else
+	echo "OpenVINO overlay not found at /opt/openvino_node_ws/install/setup.bash"
+	exit 1
+fi
