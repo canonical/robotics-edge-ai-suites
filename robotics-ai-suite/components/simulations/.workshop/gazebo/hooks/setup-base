@@ -5,10 +5,10 @@ SOURCES_LIST=/etc/apt/sources.list.d/gazebo-stable.list
 apt-get -y install eatmydata
 
 apt-get update
-eat-my-data apt-get install ca-certificates curl gnupg
+eatmydata apt-get install ca-certificates curl gnupg
 
 curl -fsSL https://packages.osrfoundation.org/gazebo.gpg | gpg --dearmor -o "$KEYRING"
 echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRING] https://packages.osrfoundation.org/gazebo/ubuntu-stable $CODENAME main" > "$SOURCES_LIST"
 
 apt-get update
-eat-my-data apt-get install gz-harmonic
+eatmydata apt-get install gz-harmonic

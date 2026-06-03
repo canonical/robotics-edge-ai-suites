@@ -24,7 +24,7 @@ export CMAKE_PREFIX_PATH="${OPENVINO_PREFIX}:${CMAKE_PREFIX_PATH:-}"
 export CPLUS_INCLUDE_PATH="/opt/ros/jazzy/include:${CPLUS_INCLUDE_PATH:-}"
 
 apt-get update
-eat-my-data apt-get install -y --no-install-recommends \
+eatmydata apt-get install -y --no-install-recommends \
   ca-certificates \
   git \
   python3-colcon-common-extensions \
