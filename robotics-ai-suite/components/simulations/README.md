@@ -48,13 +48,13 @@ The ROS 2 SDK provides `desktop` and `gpu` interface plugs that must be connecte
 Connect the desktop interface (required for any GUI application):
 
 ```bash
-workshop connect intel-demo/ros2:desktop
+workshop connect intel-demo/ros2-desktop:desktop
 ```
 
 Connect the GPU interface (required for hardware-accelerated rendering):
 
 ```bash
-workshop connect intel-demo/ros2:gpu
+workshop connect intel-demo/ros2-desktop:gpu
 ```
 
 Connect the OpenCode interfaces to persist configuration and data across workshop updates:
@@ -124,8 +124,8 @@ ros2 launch object_detection_tutorial openvino_object_detection.launch.py device
 workshop launch
 
 # 2. Connect desktop, GPU, and OpenCode interfaces
-workshop connect intel-demo/ros2:desktop
-workshop connect intel-demo/ros2:gpu
+workshop connect intel-demo/ros2-desktop:desktop
+workshop connect intel-demo/ros2-desktop:gpu
 workshop connect intel-demo/opencode:opencode-config
 workshop connect intel-demo/opencode:opencode-data
 
