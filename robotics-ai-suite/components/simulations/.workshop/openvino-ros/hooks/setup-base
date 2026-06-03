@@ -1,0 +1,85 @@
+# Build OpenVINO ROS node from source with only required dependencies.
+WS="${WS:-/opt/openvino_node_ws}"
+REPO_TOOLKIT="${REPO_TOOLKIT:-https://github.com/intel/ros2_openvino_toolkit.git}"
+REPO_OBJECT_MSGS="${REPO_OBJECT_MSGS:-https://github.com/intel/ros2_object_msgs.git}"
+BRANCH_TOOLKIT="${BRANCH_TOOLKIT:-ros2}"
+BRANCH_OBJECT_MSGS="${BRANCH_OBJECT_MSGS:-master}"
+OPENVINO_PREFIX="${OPENVINO_PREFIX:-/var/lib/workshop/sdk/openvino/usr}"
+
+apt-get -y install eatmydata
+
+source /opt/ros/jazzy/setup.bash
+
+if [[ ! -d "$OPENVINO_PREFIX" ]]; then
+  echo "OpenVINO SDK prefix not found: $OPENVINO_PREFIX"
+  exit 1
+fi
+
+if ! find "$OPENVINO_PREFIX" -name OpenVINOConfig.cmake -print -quit | grep OpenVINOConfig.cmake >/dev/null; then
+  echo "OpenVINOConfig.cmake not found under $OPENVINO_PREFIX"
+  exit 1
+fi
+
+export CMAKE_PREFIX_PATH="${OPENVINO_PREFIX}:${CMAKE_PREFIX_PATH:-}"
+export CPLUS_INCLUDE_PATH="/opt/ros/jazzy/include:${CPLUS_INCLUDE_PATH:-}"
+
+apt-get update
+eat-my-data apt-get install -y --no-install-recommends \
+  ca-certificates \
+  git \
+  python3-colcon-common-extensions \
+  python3-rosdep \
+  ros-jazzy-librealsense2
+
+sync_repo() {
+  local repo_url="$1"
+  local branch="$2"
+  local target_dir="$3"
+
+  if [[ ! -d "$target_dir/.git" ]]; then
+    git clone --branch "$branch" --depth 1 "$repo_url" "$target_dir"
+  else
+    git -C "$target_dir" fetch --depth 1 origin "$branch"
+    git -C "$target_dir" checkout "$branch"
+    git -C "$target_dir" reset --hard "origin/$branch"
+    git -C "$target_dir" clean -fdx
+  fi
+}
+
+mkdir -p "$WS/src"
+sync_repo "$REPO_TOOLKIT" "$BRANCH_TOOLKIT" "$WS/src/ros2_openvino_toolkit"
+sync_repo "$REPO_OBJECT_MSGS" "$BRANCH_OBJECT_MSGS" "$WS/src/ros2_object_msgs"
+
+cd "$WS"
+
+# Install only dependencies for the OpenVINO stack we build here.
+rosdep update
+rosdep install -y -r --ignore-src \
+  --from-paths "$WS/src/ros2_object_msgs" \
+  "$WS/src/ros2_openvino_toolkit/openvino_msgs" \
+  "$WS/src/ros2_openvino_toolkit/openvino_param_lib" \
+  "$WS/src/ros2_openvino_toolkit/openvino_wrapper_lib" \
+  "$WS/src/ros2_openvino_toolkit/sample"
+
+echo "Available packages in source workspace:"
+colcon list
+
+colcon build \
+  --symlink-install \
+  --packages-up-to openvino_node \
+  --cmake-args -DBUILD_TESTING=OFF
+
+cat > /etc/profile.d/openvino_node_ws.sh <<'EOF'
+if [ -f /opt/openvino_node_ws/install/setup.bash ]; then
+  . /opt/openvino_node_ws/install/setup.bash
+fi
+EOF
+
+echo
+echo "Done."
+echo "Use it with:"
+echo "  source /opt/ros/jazzy/setup.bash"
+echo "  source $WS/install/setup.bash"
+echo
+echo "Check:"
+echo "  ros2 pkg list | grep -i openvino"

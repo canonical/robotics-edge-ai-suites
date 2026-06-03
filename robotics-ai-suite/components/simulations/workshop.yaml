@@ -2,11 +2,14 @@ name: intel-demo
 base: ubuntu@24.04
 sdks:
   - name: opencode
-  - name: ros2
+  - name: ros2-desktop
     channel: jazzy
   - name: uv
     channel: latest/stable
-  - name: project-intel-packages
+  - name: openvino
+    channel: 2025/stable
+  - name: project-openvino-ros
+  - name: project-gazebo
 actions:
   build: colcon build
   simulation: |
