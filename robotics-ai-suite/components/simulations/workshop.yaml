@@ -11,6 +11,7 @@ sdks:
   - name: project-openvino-tools
   - name: project-openvino-ros
   - name: project-gazebo
+  - name: vscode-remote
 actions:
   build: colcon build
   simulation: |
