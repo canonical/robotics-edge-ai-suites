@@ -2,16 +2,58 @@ name: intel-demo
 base: ubuntu@24.04
 sdks:
   - name: opencode
-  - name: ros2
+  - name: ros2-desktop
     channel: jazzy
   - name: uv
     channel: latest/stable
+  - name: openvino
+    channel: 2025/stable
+  - name: project-openvino-tools
+  - name: project-openvino-ros
+  - name: project-gazebo
   - name: vscode-remote
-  - name: project-intel-packages
 actions:
   build: colcon build
   simulation: |
     source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
+  download-model: |
+    set -u
+    model_dir=/opt/openvino_toolkit/models/convert/public/ssdlite_mobilenet_v2/FP16
+    model_xml="$model_dir/ssdlite_mobilenet_v2.xml"
+    model_bin="$model_dir/ssdlite_mobilenet_v2.bin"
+
+    if [[ -s "$model_xml" && -s "$model_bin" ]]; then
+      echo "Model already exists at $model_xml"
+      exit 0
+    fi
+
+    work_dir="$(mktemp -d)"
+    trap 'rm -rf "$work_dir"' EXIT
+
+    cd "$work_dir"
+
+    . /opt/openvino_toolkit/bin/activate
+
+    omz_downloader --name ssdlite_mobilenet_v2 -o .
+
+
+    mkdir converted
+    omz_converter --name ssdlite_mobilenet_v2 -o ./converted -d . --precisions FP16
+
+    sudo install -d -m 0755 "$model_dir"
+    sudo install -m 0644 converted/public/ssdlite_mobilenet_v2/FP16/ssdlite_mobilenet_v2.xml "$model_xml"
+    sudo install -m 0644 converted/public/ssdlite_mobilenet_v2/FP16/ssdlite_mobilenet_v2.bin "$model_bin"
+    echo "Model installed at $model_dir"
   ros-object-detection: |
+    model_dir=/opt/openvino_toolkit/models/convert/public/ssdlite_mobilenet_v2/FP16
+    model_xml="$model_dir/ssdlite_mobilenet_v2.xml"
+    model_bin="$model_dir/ssdlite_mobilenet_v2.bin"
+
+    if [[ ! -s "$model_xml" || ! -s "$model_bin" ]]; then
+      echo "Model doesn't exist, please run 'workshop run download-model' first"
+      exit 0
+    fi
+
+    source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU

@@ -5,9 +5,55 @@ sdks:
   - name: ros2
     channel: jazzy
   - name: uv
-    channel: latest/stable
-  - name: project-intel-packages
+  - name: openvino
+    channel: 2025/stable
+  - name: project-openvino-ros
+  - name: project-gazebo
+
 actions:
+  download-model: |
+    set -u
+    model_dir=/opt/openvino_toolkit/models/convert/public/ssdlite_mobilenet_v2/FP16
+    model_xml="$model_dir/ssdlite_mobilenet_v2.xml"
+    model_bin="$model_dir/ssdlite_mobilenet_v2.bin"
+
+    if [[ -s "$model_xml" && -s "$model_bin" ]]; then
+      echo "Model already exists at $model_xml"
+      exit 0
+    fi
+
+    work_dir="$(mktemp -d)"
+    trap 'rm -rf "$work_dir"' EXIT
+
+    archive=ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz
+    archive_url=https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/ssdlite_mobilenet_v2/$archive
+    archive_sha384=8e205630237f1913ac0ed623d48798f1fa03a9e95c467bd149eb5f6107e704a8131cdb0a72fcf6517dafa0ff47d32a4e
+
+    cd "$work_dir"
+    curl -fL --retry 3 --retry-delay 2 -o "$archive" "$archive_url"
+    printf "%s  %s\n" "$archive_sha384" "$archive" | sha384sum -c -
+    tar -xzf "$archive"
+
+    mkdir -p converted
+    python3 -m openvino.tools.ovc \
+      ssdlite_mobilenet_v2_coco_2018_05_09/frozen_inference_graph.pb \
+      --output_model converted/ssdlite_mobilenet_v2.xml \
+      --compress_to_fp16=True \
+      --input "image_tensor:0[1,300,300,3]"
+
+    sudo install -d -m 0755 "$model_dir"
+    sudo install -m 0644 converted/ssdlite_mobilenet_v2.xml "$model_xml"
+    sudo install -m 0644 converted/ssdlite_mobilenet_v2.bin "$model_bin"
+    echo "Model installed at $model_xml"
+
   ros-object-detection: |
+    set +u
+    source /opt/ros/jazzy/setup.bash
+    source /opt/openvino_node_ws/install/setup.bash
+    set -u
+    cd /home/workshop/workspace
+    colcon build --symlink-install --packages-select object_detection_tutorial --cmake-args -DBUILD_TESTING=OFF
+    set +u
     source /home/workshop/workspace/install/setup.bash
+    set -u
     QT_QPA_PLATFORM=xcb ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU

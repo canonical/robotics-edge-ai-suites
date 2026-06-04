@@ -50,7 +50,7 @@ which must be connected manually for GUI applications such as Gazebo and RViz2.
 Connect the desktop interface with:
 
 ```bash
-workshop connect intel-demo/ros2:desktop
+workshop connect intel-demo/ros2-desktop:desktop
 ```
 
 All the connections can be listed with:
@@ -151,6 +151,14 @@ QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
 ```
 
 #### Run the Object Detection tutorial
+
+First download the model with:
+
+```bash
+workshop run download-model
+```
+
+Then:
 
 ```bash
 workshop run ros-object-detection
