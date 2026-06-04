@@ -1,0 +1,6 @@
+apt-get update
+apt-get install -y python3-venv
+python3 -m venv /opt/openvino_toolkit
+   /opt/openvino_toolkit/bin/pip install requests pyyaml tensorflow openvino openvino-dev
+   /opt/openvino_toolkit/bin/pip install "git+https://github.com/openvinotoolkit/open_model_zoo.git#subdirectory=tools/model_tools"
+echo "Done."

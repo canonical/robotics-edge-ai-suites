@@ -107,6 +107,14 @@ QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
 
 #### Run the Object Detection tutorial
 
+First download the model with:
+
+```bash
+workshop run download-model
+```
+
+Then:
+
 ```bash
 workshop run ros-object-detection
 ```
