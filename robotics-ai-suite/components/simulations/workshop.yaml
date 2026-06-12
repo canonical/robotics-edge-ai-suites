@@ -6,9 +6,11 @@ sdks:
     channel: jazzy
   - name: uv
     channel: latest/stable
-  - name: openvino
-    channel: 2025/stable
-  - name: project-openvino-tools
+  - name: try-openvino
+  #- name: openvino
+    #channel: 2025/stable
+    #channel: 2024/stable
+      #- name: project-openvino-tools
   - name: project-openvino-ros
   - name: project-gazebo
 actions:
@@ -32,13 +34,29 @@ actions:
 
     cd "$work_dir"
 
-    . /opt/openvino_toolkit/bin/activate
+    export PYTHONPATH="$PYTHONPATH:/var/lib/workshop/sdk/openvino/usr/lib/python3/dist-packages"
 
-    omz_downloader --name ssdlite_mobilenet_v2 -o .
+    mkdir ssdlite_mobilenet_v2
+    wget -O ./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
+      https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz
+    tar -xzf ./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
+      -C ./ssdlite_mobilenet_v2/
 
 
     mkdir converted
-    omz_converter --name ssdlite_mobilenet_v2 -o ./converted -d . --precisions FP16
+    python3 -m openvino.tools.mo \
+      --framework=tf \
+      --input=image_tensor \
+      --input_shape="[1,300,300,3]" \
+      --layout="image_tensor(NHWC)" \
+      --reverse_input_channels \
+      --output=detection_scores,detection_boxes,num_detections \
+      --transformations_config="/front/tf/ssd_v2_support.json" \
+      --tensorflow_object_detection_api_pipeline_config=./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09/pipeline.config \
+      --input_model=./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09/frozen_inference_graph.pb \
+      --output_dir=./converted/public/ssdlite_mobilenet_v2/FP16 \
+      --model_name=ssdlite_mobilenet_v2 \
+      --compress_to_fp16=True
 
     sudo install -d -m 0755 "$model_dir"
     sudo install -m 0644 converted/public/ssdlite_mobilenet_v2/FP16/ssdlite_mobilenet_v2.xml "$model_xml"
