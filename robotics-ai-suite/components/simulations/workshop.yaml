@@ -6,11 +6,8 @@ sdks:
     channel: jazzy
   - name: uv
     channel: latest/stable
-  - name: try-openvino
-  #- name: openvino
-    #channel: 2025/stable
-    #channel: 2024/stable
-      #- name: project-openvino-tools
+  - name: openvino
+    channel: 2024/stable
   - name: project-openvino-ros
   - name: project-gazebo
 actions:
