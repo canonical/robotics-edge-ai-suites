@@ -10,6 +10,7 @@ sdks:
     channel: 2024/stable
   - name: project-openvino-ros
   - name: project-gazebo
+  - name: vscode-remote
 actions:
   build: colcon build
   simulation: |
