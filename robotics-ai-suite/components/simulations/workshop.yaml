@@ -2,16 +2,73 @@ name: intel-demo
 base: ubuntu@24.04
 sdks:
   - name: opencode
-  - name: ros2
+  - name: ros2-desktop
     channel: jazzy
   - name: uv
     channel: latest/stable
+  - name: openvino
+    channel: 2024/stable
+  - name: project-openvino-ros
+  - name: project-gazebo
   - name: vscode-remote
-  - name: project-intel-packages
 actions:
   build: colcon build
   simulation: |
     source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch picknplace warehouse.launch.py
+  download-model: |
+    set -u
+    model_dir=/opt/openvino_toolkit/models/convert/public/ssdlite_mobilenet_v2/FP16
+    model_xml="$model_dir/ssdlite_mobilenet_v2.xml"
+    model_bin="$model_dir/ssdlite_mobilenet_v2.bin"
+
+    if [[ -s "$model_xml" && -s "$model_bin" ]]; then
+      echo "Model already exists at $model_xml"
+      exit 0
+    fi
+
+    work_dir="$(mktemp -d)"
+    trap 'rm -rf "$work_dir"' EXIT
+
+    cd "$work_dir"
+
+    export PYTHONPATH="$PYTHONPATH:/var/lib/workshop/sdk/openvino/usr/lib/python3/dist-packages"
+
+    mkdir ssdlite_mobilenet_v2
+    wget -O ./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
+      https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz
+    tar -xzf ./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09.tar.gz \
+      -C ./ssdlite_mobilenet_v2/
+
+
+    mkdir converted
+    python3 -m openvino.tools.mo \
+      --framework=tf \
+      --input=image_tensor \
+      --input_shape="[1,300,300,3]" \
+      --layout="image_tensor(NHWC)" \
+      --reverse_input_channels \
+      --output=detection_scores,detection_boxes,num_detections \
+      --transformations_config="/front/tf/ssd_v2_support.json" \
+      --tensorflow_object_detection_api_pipeline_config=./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09/pipeline.config \
+      --input_model=./ssdlite_mobilenet_v2/ssdlite_mobilenet_v2_coco_2018_05_09/frozen_inference_graph.pb \
+      --output_dir=./converted/public/ssdlite_mobilenet_v2/FP16 \
+      --model_name=ssdlite_mobilenet_v2 \
+      --compress_to_fp16=True
+
+    sudo install -d -m 0755 "$model_dir"
+    sudo install -m 0644 converted/public/ssdlite_mobilenet_v2/FP16/ssdlite_mobilenet_v2.xml "$model_xml"
+    sudo install -m 0644 converted/public/ssdlite_mobilenet_v2/FP16/ssdlite_mobilenet_v2.bin "$model_bin"
+    echo "Model installed at $model_dir"
   ros-object-detection: |
+    model_dir=/opt/openvino_toolkit/models/convert/public/ssdlite_mobilenet_v2/FP16
+    model_xml="$model_dir/ssdlite_mobilenet_v2.xml"
+    model_bin="$model_dir/ssdlite_mobilenet_v2.bin"
+
+    if [[ ! -s "$model_xml" || ! -s "$model_bin" ]]; then
+      echo "Model doesn't exist, please run 'workshop run download-model' first"
+      exit 0
+    fi
+
+    source /home/workshop/workspace/install/setup.bash
     QT_QPA_PLATFORM=xcb ros2 launch object_detection_tutorial openvino_object_detection.launch.py device:=CPU
