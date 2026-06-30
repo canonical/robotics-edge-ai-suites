@@ -42,5 +42,5 @@ PyGObject==3.48.2; sys_platform == 'linux'
 tomli==2.0.1
 
 # 3D render client
-python-socketio==5.14.0
+python-socketio==5.16.2
 eventlet==0.40.3
